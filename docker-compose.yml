@@ -1,0 +1,92 @@
+# ============================================
+# Docker Compose para TSD
+# API REST + PostgreSQL
+# ============================================
+
+services:
+  # ==========================================
+  # Base de datos PostgreSQL
+  # ==========================================
+  tsd-db:
+    image: postgres:16-alpine
+    container_name: tsd-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tsd_user
+      POSTGRES_PASSWORD: TsdPassword123!
+      POSTGRES_DB: tsd_db
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - tsd_postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - tsd-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tsd_user -d tsd_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ==========================================
+  # API REST (.NET 8)
+  # ==========================================
+  tsd-api:
+    build:
+      context: .
+      dockerfile: src/TSD.API/Dockerfile
+    container_name: tsd-api
+    restart: unless-stopped
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:8080
+      - ConnectionStrings__DefaultConnection=Host=tsd-db;Port=5432;Database=tsd_db;Username=tsd_user;Password=TsdPassword123!
+    ports:
+      - "5000:8080"
+    networks:
+      - tsd-network
+    depends_on:
+      tsd-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # ==========================================
+  # pgAdmin (opcional - para administrar DB)
+  # ==========================================
+  tsd-pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: tsd-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@tsd.local
+      PGADMIN_DEFAULT_PASSWORD: admin123
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+    ports:
+      - "5050:80"
+    networks:
+      - tsd-network
+    depends_on:
+      - tsd-db
+    profiles:
+      - tools
+
+# ==========================================
+# Volúmenes persistentes
+# ==========================================
+volumes:
+  tsd_postgres_data:
+    name: tsd_postgres_data
+
+# ==========================================
+# Red Docker
+# ==========================================
+networks:
+  tsd-network:
+    name: tsd-network
+    driver: bridge
